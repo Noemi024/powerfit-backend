@@ -16,7 +16,10 @@ async function bootstrap() {
 
   // Permite que el frontend consulte la API (desarrollo, Docker y Vercel)
   app.enableCors({
-    origin: (origin, callback) => {
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
       if (
         !origin ||
         allowedOrigins.includes(origin) ||
