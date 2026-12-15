@@ -8,7 +8,7 @@ const ORIGENES_PERMITIDOS = [
   'http://localhost:5173',
   'http://localhost:8080',
   'https://powerfit-backend-r224.onrender.com',
-  'https://TU-FRONTEND.vercel.app',
+  'https://powerfit-frontend.vercel.app',
 ];
 
 async function bootstrap() {
