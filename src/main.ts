@@ -3,40 +3,31 @@ import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 
+// Direcciones que pueden llamar a la API
+const ORIGENES_PERMITIDOS = [
+  'http://localhost:5173',
+  'http://localhost:8080',
+  'https://powerfit-backend-r224.onrender.com',
+  'https://TU-FRONTEND.vercel.app',
+];
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  const allowedOrigins = [
-    'http://localhost:5173',
-    'http://localhost:8080',
-    ...(process.env.FRONTEND_URL
-      ? process.env.FRONTEND_URL.split(',').map((url) => url.trim())
-      : []),
-  ];
-
-  // Permite que el frontend consulte la API (desarrollo, Docker y Vercel)
   app.enableCors({
-    origin: (
-      origin: string | undefined,
-      callback: (err: Error | null, allow?: boolean) => void,
-    ) => {
-      if (
-        !origin ||
-        allowedOrigins.includes(origin) ||
-        /^https:\/\/.*\.vercel\.app$/.test(origin)
-      ) {
+    origin: (origin: string | undefined, callback: (err: Error | null, permitir?: boolean) => void) => {
+      // Sin origen: herramientas como Postman o llamadas del mismo servidor
+      if (!origin || ORIGENES_PERMITIDOS.includes(origin)) {
         callback(null, true);
       } else {
-        callback(new Error(`Origen no permitido por CORS: ${origin}`));
+        callback(new Error(`Origen no permitido por CORS: ${origin}`), false);
       }
     },
     credentials: true,
   });
 
-  // Valida y limpia los datos que llegan en cada petición
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
 
-  // Documentación de la API (punto 15)
   const config = new DocumentBuilder()
     .setTitle('PowerFit Gym API')
     .setDescription('API del sistema de gestión del gimnasio PowerFit')
@@ -45,8 +36,6 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup('api', app, SwaggerModule.createDocument(app, config));
 
-  const port = Number(process.env.PORT ?? 3000);
-  await app.listen(port, '0.0.0.0');
-  console.log(`Servidor corriendo en el puerto ${port}`);
+  await app.listen(process.env.PORT ?? 3000);
 }
 bootstrap();
