@@ -17,17 +17,23 @@ import { PortalSocioModule } from './portal-socio/portal-socio.module';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        host: config.get<string>('DB_HOST'),
-        port: Number(config.get('DB_PORT')),
-        username: config.get<string>('DB_USER'),
-        password: config.get<string>('DB_PASSWORD'),
-        database: config.get<string>('DB_NAME'),
-        autoLoadEntities: true,
-        // Crea las tablas automáticamente. Solo para desarrollo.
-        synchronize: true,
-      }),
+      useFactory: (config: ConfigService) => {
+        const isSsl = config.get<string>('DB_SSL') === 'true';
+
+        return {
+          type: 'postgres',
+          host: config.get<string>('DB_HOST'),
+          port: Number(config.get('DB_PORT')) || 5432,
+          username: config.get<string>('DB_USER'),
+          password: config.get<string>('DB_PASSWORD'),
+          database: config.get<string>('DB_NAME'),
+          autoLoadEntities: true,
+          // Crea las tablas automáticamente. Solo para desarrollo.
+          synchronize: true,
+          ssl: isSsl ? { rejectUnauthorized: false } : false,
+          extra: isSsl ? { ssl: { rejectUnauthorized: false } } : {},
+        };
+      },
     }),
     UsuariosModule,
     AuthModule,
