@@ -6,9 +6,27 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
-  // Permite que el frontend consulte la API (desarrollo y Docker)
+  const allowedOrigins = [
+    'http://localhost:5173',
+    'http://localhost:8080',
+    ...(process.env.FRONTEND_URL
+      ? process.env.FRONTEND_URL.split(',').map((url) => url.trim())
+      : []),
+  ];
+
+  // Permite que el frontend consulte la API (desarrollo, Docker y Vercel)
   app.enableCors({
-    origin: ['http://localhost:5173', 'http://localhost:8080'],
+    origin: (origin, callback) => {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        /^https:\/\/.*\.vercel\.app$/.test(origin)
+      ) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origen no permitido por CORS: ${origin}`));
+      }
+    },
     credentials: true,
   });
 
@@ -24,7 +42,8 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup('api', app, SwaggerModule.createDocument(app, config));
 
-  await app.listen(process.env.PORT ?? 3000);
-  console.log(`Servidor en http://localhost:${process.env.PORT ?? 3000}`);
+  const port = Number(process.env.PORT ?? 3000);
+  await app.listen(port, '0.0.0.0');
+  console.log(`Servidor corriendo en el puerto ${port}`);
 }
 bootstrap();
