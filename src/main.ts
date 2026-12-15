@@ -3,21 +3,25 @@ import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 
-// Direcciones que pueden llamar a la API
-const ORIGENES_PERMITIDOS = [
+// Direcciones fijas que pueden llamar a la API
+const ORIGENES_FIJOS = [
   'http://localhost:5173',
   'http://localhost:8080',
   'https://powerfit-backend-r224.onrender.com',
   'https://powerfit-frontend.vercel.app',
 ];
 
+// Vercel crea una dirección nueva en cada despliegue del frontend (por ejemplo
+// powerfit-frontend-h1we0igjv-noemi23.vercel.app), así que se permite el patrón del proyecto
+const PATRON_VERCEL = /^https:\/\/powerfit-frontend(-[a-z0-9]+)*-noemi23\.vercel\.app$/;
+
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   app.enableCors({
     origin: (origin: string | undefined, callback: (err: Error | null, permitir?: boolean) => void) => {
-      // Sin origen: herramientas como Postman o llamadas del mismo servidor
-      if (!origin || ORIGENES_PERMITIDOS.includes(origin)) {
+      // Sin origen: herramientas como Swagger, Postman o llamadas del mismo servidor
+      if (!origin || ORIGENES_FIJOS.includes(origin) || PATRON_VERCEL.test(origin)) {
         callback(null, true);
       } else {
         callback(new Error(`Origen no permitido por CORS: ${origin}`), false);
