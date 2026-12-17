@@ -14,7 +14,7 @@ import { UsuarioToken } from './guards/jwt-auth.guard';
 import { IntentosIpService } from './intentos-ip.service';
 
 const MAX_INTENTOS = 3;
-const MINUTOS_BLOQUEO = 5;
+const MINUTOS_BLOQUEO = 1;
 
 @Injectable()
 export class AuthService {
