@@ -2,10 +2,12 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import * as nodemailer from 'nodemailer';
 import { UsuariosService } from '../usuarios/usuarios.service';
 import { SociosService } from '../socios/socios.service';
 import { LogAccesosService } from '../log-accesos/log-accesos.service';
@@ -15,16 +17,37 @@ import { IntentosIpService } from './intentos-ip.service';
 
 const MAX_INTENTOS = 3;
 const MINUTOS_BLOQUEO = 1;
+const MINUTOS_EXPIRACION_CODIGO = 10;
+
+interface CodigoVerificacion {
+  codigo: string;
+  expiraEn: number;
+}
 
 @Injectable()
 export class AuthService {
+  // Almacén temporal: clave = correo normalizado
+  private readonly codigosVerificacion = new Map<string, CodigoVerificacion>();
+  private readonly transporter: nodemailer.Transporter;
+
   constructor(
     private readonly usuariosService: UsuariosService,
     private readonly sociosService: SociosService,
     private readonly jwtService: JwtService,
     private readonly logService: LogAccesosService,
     private readonly intentosIp: IntentosIpService,
-  ) {}
+  ) {
+    // Configura el transporte SMTP desde variables de entorno (.env)
+    this.transporter = nodemailer.createTransport({
+      host: process.env.MAIL_HOST || 'smtp.gmail.com',
+      port: Number(process.env.MAIL_PORT || 587),
+      secure: process.env.MAIL_SECURE === 'true', // true para puerto 465, false para 587
+      auth: {
+        user: process.env.MAIL_USER,
+        pass: process.env.MAIL_PASS,
+      },
+    });
+  }
 
   async registro(dto: RegistroDto) {
     const usuario = dto.usuario.trim().toLowerCase();
@@ -156,5 +179,83 @@ export class AuthService {
       navegador: contexto.navegador,
     });
     return { mensaje: 'Sesión cerrada. Salida registrada.' };
+  }
+
+  // Genera un código de 6 dígitos y lo envía al correo si la cuenta existe
+  async solicitarCodigoVerificacion(correoEntrada: string) {
+    const correo = correoEntrada?.trim().toLowerCase();
+    const respuestaGenerica = {
+      mensaje: 'Si la cuenta existe, se generó un código de verificación.',
+    };
+
+    if (!correo) {
+      return respuestaGenerica;
+    }
+
+    const cuenta = await this.usuariosService.buscarPorCorreo(correo);
+    if (!cuenta || !cuenta.activo) {
+      // Mantiene el mensaje genérico para no revelar si el correo existe
+      return respuestaGenerica;
+    }
+
+    const codigo = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiraEn = Date.now() + MINUTOS_EXPIRACION_CODIGO * 60 * 1000;
+
+    this.codigosVerificacion.set(correo, { codigo, expiraEn });
+
+    try {
+      await this.transporter.sendMail({
+        from: process.env.MAIL_FROM || `"Soporte" <${process.env.MAIL_USER}>`,
+        to: correo,
+        subject: 'Código de verificación de identidad',
+        text: `Tu código de verificación es: ${codigo}. Vence en ${MINUTOS_EXPIRACION_CODIGO} minutos.`,
+        html: `
+          <div style="font-family: Arial, sans-serif; line-height: 1.5;">
+            <h2>Verifica tu identidad</h2>
+            <p>Usa el siguiente código de 6 dígitos:</p>
+            <p style="font-size: 24px; font-weight: bold; letter-spacing: 4px;">${codigo}</p>
+            <p>Este código vence en <strong>${MINUTOS_EXPIRACION_CODIGO} minutos</strong>.</p>
+          </div>
+        `,
+      });
+    } catch (error) {
+      console.error('Error al enviar correo de verificación:', error);
+      throw new InternalServerErrorException(
+        'No se pudo enviar el correo de verificación. Revisa la configuración SMTP.',
+      );
+    }
+
+    return respuestaGenerica;
+  }
+
+  // Verifica que el código de 6 dígitos coincida y no haya expirado
+  async verificarCodigo(correoEntrada: string, codigoIngresado: string) {
+    const correo = correoEntrada?.trim().toLowerCase();
+    const codigoLimpio = codigoIngresado?.trim();
+
+    if (!correo || !codigoLimpio) {
+      throw new BadRequestException('Debes ingresar el correo y el código de 6 dígitos.');
+    }
+
+    const registroCodigo = this.codigosVerificacion.get(correo);
+    if (!registroCodigo) {
+      throw new BadRequestException('No hay un código activo para este correo.');
+    }
+
+    if (Date.now() > registroCodigo.expiraEn) {
+      this.codigosVerificacion.delete(correo);
+      throw new BadRequestException('El código ha expirado. Solicita uno nuevo.');
+    }
+
+    if (registroCodigo.codigo !== codigoLimpio) {
+      throw new BadRequestException('El código ingresado no es válido.');
+    }
+
+    this.codigosVerificacion.delete(correo);
+
+    return {
+      verificado: true,
+      mensaje: 'Identidad verificada correctamente.',
+    };
   }
 }
