@@ -1,7 +1,13 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import * as nodemailer from 'nodemailer';
 import { Recuperacion } from '../../usuarios/recuperacion.entity';
 import { Usuario } from '../../usuarios/usuario.entity';
 import { UsuariosService } from '../../usuarios/usuarios.service';
@@ -14,13 +20,25 @@ const generarCodigo = () => String(Math.floor(100000 + Math.random() * 900000));
 
 @Injectable()
 export class RecuperacionService {
+  private readonly transporter: nodemailer.Transporter;
+
   constructor(
     @InjectRepository(Recuperacion)
     private readonly repo: Repository<Recuperacion>,
     private readonly usuariosService: UsuariosService,
-  ) {}
+  ) {
+    this.transporter = nodemailer.createTransport({
+      host: process.env.MAIL_HOST || 'smtp.gmail.com',
+      port: Number(process.env.MAIL_PORT || 587),
+      secure: process.env.MAIL_SECURE === 'true',
+      auth: {
+        user: process.env.MAIL_USER,
+        pass: process.env.MAIL_PASS,
+      },
+    });
+  }
 
-  // Paso 1: genera el código. En producción se enviaría por correo.
+  // Paso 1: genera el código, lo guarda encriptado y lo envía por correo
   async solicitar(identificador: string) {
     const texto = identificador.trim().toLowerCase();
     const cuenta =
@@ -40,17 +58,50 @@ export class RecuperacionService {
     // Reemplaza cualquier código anterior de la misma cuenta
     await this.repo.delete({ usuario: { id: cuenta.id } });
     await this.repo.save(
-      this.repo.create({ usuario: cuenta, codigoHash, expiraEn, intentos: 0, verificado: false }),
+      this.repo.create({
+        usuario: cuenta,
+        codigoHash,
+        expiraEn,
+        intentos: 0,
+        verificado: false,
+      }),
     );
 
-    // Solo para la prueba: en producción el código llega al correo y no se devuelve
-    return { mensaje, codigoDePrueba: codigo, expiraEnMinutos: MINUTOS_VALIDEZ };
+    try {
+      await this.transporter.sendMail({
+        from: process.env.MAIL_FROM || `"PowerFit Soporte" <${process.env.MAIL_USER}>`,
+        to: cuenta.correo,
+        subject: 'Código de verificación - PowerFit',
+        text: `Tu código de verificación es: ${codigo}. Vence en ${MINUTOS_VALIDEZ} minutos.`,
+        html: `
+          <div style="font-family: Arial, sans-serif; line-height: 1.5;">
+            <h2>Verifica tu identidad</h2>
+            <p>Usa el siguiente código de 6 dígitos para recuperar tu cuenta:</p>
+            <p style="font-size: 24px; font-weight: bold; letter-spacing: 4px;">${codigo}</p>
+            <p>Este código vence en <strong>${MINUTOS_VALIDEZ} minutos</strong>.</p>
+          </div>
+        `,
+      });
+    } catch (error) {
+      console.error('Error al enviar correo de recuperación:', error);
+      await this.repo.delete({ usuario: { id: cuenta.id } });
+      throw new InternalServerErrorException(
+        'No se pudo enviar el correo de verificación. Revisa la configuración SMTP.',
+      );
+    }
+
+    return { mensaje, expiraEnMinutos: MINUTOS_VALIDEZ };
   }
 
   private async obtenerSolicitud(usuario: Usuario): Promise<Recuperacion> {
-    const solicitud = await this.repo.findOne({ where: { usuario: { id: usuario.id } }, relations: { usuario: true } });
+    const solicitud = await this.repo.findOne({
+      where: { usuario: { id: usuario.id } },
+      relations: { usuario: true },
+    });
     if (!solicitud) {
-      throw new NotFoundException('No hay una solicitud de recuperación activa. Pide un código nuevo.');
+      throw new NotFoundException(
+        'No hay una solicitud de recuperación activa. Pide un código nuevo.',
+      );
     }
     if (solicitud.expiraEn.getTime() < Date.now()) {
       await this.repo.delete(solicitud.id);
