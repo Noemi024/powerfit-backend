@@ -4,6 +4,7 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
@@ -26,14 +27,16 @@ export class RecuperacionService {
     @InjectRepository(Recuperacion)
     private readonly repo: Repository<Recuperacion>,
     private readonly usuariosService: UsuariosService,
+    private readonly config: ConfigService,
   ) {
+    // Los datos del correo se leen con ConfigService (desde .env en tu PC y desde Environment en Render)
     this.transporter = nodemailer.createTransport({
-      host: process.env.MAIL_HOST || 'smtp.gmail.com',
-      port: Number(process.env.MAIL_PORT || 587),
-      secure: process.env.MAIL_SECURE === 'true',
+      host: this.config.get<string>('MAIL_HOST') ?? 'smtp.gmail.com',
+      port: Number(this.config.get('MAIL_PORT') ?? 587),
+      secure: this.config.get<string>('MAIL_SECURE') === 'true',
       auth: {
-        user: process.env.MAIL_USER,
-        pass: process.env.MAIL_PASS,
+        user: this.config.get<string>('MAIL_USER'),
+        pass: this.config.get<string>('MAIL_PASS'),
       },
     });
   }
@@ -69,7 +72,9 @@ export class RecuperacionService {
 
     try {
       await this.transporter.sendMail({
-        from: process.env.MAIL_FROM || `"PowerFit Soporte" <${process.env.MAIL_USER}>`,
+        from:
+          this.config.get<string>('MAIL_FROM') ??
+          `"PowerFit Soporte" <${this.config.get<string>('MAIL_USER')}>`,
         to: cuenta.correo,
         subject: 'Código de verificación - PowerFit',
         text: `Tu código de verificación es: ${codigo}. Vence en ${MINUTOS_VALIDEZ} minutos.`,
